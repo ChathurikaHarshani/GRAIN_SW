@@ -64,6 +64,7 @@ python import_grc.py 93438245-93438260
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import re
 import sys
@@ -105,8 +106,14 @@ def safe_decimal(value: Any) -> Optional[float]:
 
 
 def safe_moisture(value: Any) -> Optional[float]:
+    # Raven comments may express moisture as a percentage, e.g. "16.4%".
+    # Remove only a trailing percent sign; arbitrary comment text is not moisture.
+    if isinstance(value, str):
+        value = value.strip()
+        if value.endswith("%"):
+            value = value[:-1].strip()
     moisture = safe_decimal(value)
-    if moisture is None or moisture <= 0:
+    if moisture is None or not math.isfinite(moisture) or moisture <= 0:
         return None
     return moisture
 
