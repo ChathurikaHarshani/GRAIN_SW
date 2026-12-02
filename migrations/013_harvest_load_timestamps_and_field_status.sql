@@ -1,0 +1,5 @@
+ALTER TABLE Harvest
+    ADD COLUMN Raven_Load_At DATETIME(6) NULL;
+
+ALTER TABLE Field
+    ADD COLUMN Partially_Harvested TINYINT(1) NOT NULL DEFAULT 0;

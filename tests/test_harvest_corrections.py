@@ -5,6 +5,7 @@ import json
 import unittest
 import ast
 from pathlib import Path
+from typing import Any, Optional
 
 from harvest_corrections import (
     canonical, conflicts, corrected_bushels, merge_source, record_edit,
@@ -55,7 +56,7 @@ class CorrectionTests(unittest.TestCase):
         cur = ImportCursor()
         namespace = dict(read_state=read_state, save_source=save_source,
                          merge_source=merge_source, corrected_bushels=corrected_bushels,
-                         safe_date=lambda x: datetime.date.fromisoformat(x) if x else None,
+                         datetime=datetime.datetime, Any=Any, Optional=Optional,
                          safe_moisture=lambda x: float(x) if x else None,
                          safe_decimal=lambda x: float(x) if x else None,
                          build_external_load_key=lambda **kwargs: 'original-raven-key')
@@ -66,13 +67,18 @@ class CorrectionTests(unittest.TestCase):
                      'get_or_create_crop', 'get_or_create_cart', 'get_or_create_vehicle',
                      'find_storage_location'):
             namespace[name] = lambda *args: 1
-        exec(compile(ast.Module(body=[function], type_ignores=[]), 'import_grc.py', 'exec'), namespace)
+        helpers = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                   and node.name in ('safe_date', 'parse_raven_load_timestamp', 'parse_slingshot_timestamp')]
+        exec(compile(ast.Module(body=[*helpers, function], type_ignores=[]), 'import_grc.py', 'exec'), namespace)
         from types import SimpleNamespace
         run = namespace['insert_harvest_load']
-        for _ in range(2):
+        for source_date, expected_timestamp in (
+            ('10/01/2026 08:12:34', datetime.datetime(2026, 10, 1, 8, 12, 34)),
+            ('2026-10-01', None),
+        ):
             self.assertEqual(run(SimpleNamespace(cursor=lambda: cur),
                 dict(grower='G', farm='D', field='Original', crop='Corn'),
-                dict(cart_id='C1', date='2026-10-01', moisture=20,
+                dict(cart_id='C1', date=source_date, moisture=20,
                      weight=56000, load_num='7', truck='A', dest='Bin1'),
                 1, 'sample.grc', 1), 'UPDATED')
             update = next(params for sql, params in reversed(cur.calls)
@@ -81,6 +87,7 @@ class CorrectionTests(unittest.TestCase):
                                           datetime.date(2025, 9, 1), 16))
             self.assertIsNone(update[15])
             self.assertEqual(update[22], 'original-raven-key')
+            self.assertEqual(update[23], expected_timestamp)
             self.assertEqual(update[10], 994.08)
 
     def test_reimport_preserves_only_corrected_attributes_and_department(self):

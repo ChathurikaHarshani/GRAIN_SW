@@ -41,9 +41,9 @@
     </div>
 
     <div class="col-md-3">
-      <label class="form-label">Storage</label>
-      <select class="form-select" name="storloc_id">
-        <option value="">-- All Storage --</option>
+      <label class="form-label" for="filter-storage">Storage bin</label>
+      <select class="form-select" name="storloc_id" id="filter-storage">
+        <option value="">-- All Storage Bins --</option>
         {% for s in storages %}
           <option value="{{ s.StorLoc_ID }}" {% if selected_storage|string == s.StorLoc_ID|string %}selected{% endif %}>
             {{ s.Bin_Code or s.Bin_Name }}
@@ -295,6 +295,7 @@
           <tr>
             <th>Load</th>
             <th>Date</th>
+            <th>Raven load timestamp</th>
             <th>Field</th>
             <th>Year</th>
             <th>Crop</th>
@@ -315,6 +316,7 @@
           <tr>
             <td>{{ r.Load_Num }}</td>
             <td>{{ r.Harvest_Date }}</td>
+            <td>{{ r.Raven_Load_At or '—' }}</td>
             <td>{{ r.Field_Name }}</td>
             <td>{{ r.Crop_Year }}</td>
             <td>{{ r.Crop_Name }}</td>

@@ -40,7 +40,7 @@
       <tbody>
         {% for f in fields %}
         <tr>
-          <td>{{ f.Field_Name }}</td>
+          <td>{{ f.Field_Name }}{% if f.Partially_Harvested %} <span class="badge text-bg-warning">Partially harvested</span>{% endif %}</td>
           <td>{{ f.Dpt_Name }}</td>
           <td>{{ f.Crop_Year }}</td>
           <td>{{ f.Acres }}</td>

@@ -129,7 +129,7 @@
             <tr data-yield-field data-acres="{{ r.Acres if r.Acres is not none else '' }}"
                 data-bushels="{{ r.Total_Bushels if r.Total_Bushels is not none else '' }}"
                 data-irrigation="{{ r.Irr_Type or '' }}" data-hybrid="{{ r.Hybrid_Variety or '' }}">
-              <td>{{ r.Field_Name }}</td>
+              <td>{{ r.Field_Name }}{% if r.Partially_Harvested %} <span class="badge text-bg-warning">Partially harvested</span>{% endif %}</td>
               <td class="text-end">{{ "{:,.1f}".format(r.Acres or 0) }}</td>
               <td class="text-end">{{ "{:,.1f}".format(r.Yield_bu_per_acre or 0) }}<span class="yield-deviation d-block small"></span></td>
               <td class="text-end">{{ "{:,.1f}".format(r.Total_Bushels or 0) }}</td>
@@ -187,7 +187,7 @@
           <thead><tr><th>Silage Field</th><th>Grain Field</th><th>ET</th><th class="text-end">Acres</th><th class="text-end">Bu/ac</th><th class="text-end">Bushels</th><th>Status</th></tr></thead>
           <tbody>
             {% for item in section.silage_rows %}
-            <tr><td>{{ item.field_name }}</td><td>{{ item.base_field_name }}</td><td>{{ item.type[0] if item.type != 'Unspecified' else '-' }}</td><td class="text-end">{{ "{:,.2f}".format(item.acres) }}</td><td class="text-end">{{ "{:,.1f}".format(item.yield) if item.yield is not none else '-' }}</td><td class="text-end">{{ "{:,.1f}".format(item.bushels) if item.bushels is not none else '-' }}</td><td class="small {{ 'text-warning' if item.status else 'text-success' }}">{{ item.status or 'Calculated' }}</td></tr>
+            <tr><td>{{ item.field_name }}{% if item.partially_harvested %} <span class="badge text-bg-warning">Partially harvested</span>{% endif %}</td><td>{{ item.base_field_name }}</td><td>{{ item.type[0] if item.type != 'Unspecified' else '-' }}</td><td class="text-end">{{ "{:,.2f}".format(item.acres) }}</td><td class="text-end">{{ "{:,.1f}".format(item.yield) if item.yield is not none else '-' }}</td><td class="text-end">{{ "{:,.1f}".format(item.bushels) if item.bushels is not none else '-' }}</td><td class="small {{ 'text-warning' if item.status else 'text-success' }}">{{ item.status or 'Calculated' }}</td></tr>
             {% endfor %}
           </tbody>
           <tfoot class="fw-bold">

@@ -114,30 +114,6 @@
         </table>
       </div>
 
-      <!-- Optional Corn split (Dry/HMC) -->
-      <hr>
-      <h6 class="mb-2">Corn Split (by MC)</h6>
-      <div class="small text-muted mb-2">Dry ≤ 15.5% MC, otherwise HMC</div>
-      <table class="table table-sm mb-0">
-        <thead class="table-light">
-          <tr>
-            <th>Type</th>
-            <th class="text-end">Harvest</th>
-            <th class="text-end">Delivered</th>
-            <th class="text-end">Inventory</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for k, v in corn_split.items() %}
-          <tr>
-            <td>{{ k }}</td>
-            <td class="text-end">{{ "{:,.1f}".format(v.Harvest or 0) }}</td>
-            <td class="text-end">{{ "{:,.1f}".format(v.Delivered or 0) }}</td>
-            <td class="text-end fw-semibold">{{ "{:,.1f}".format(v.Inventory or 0) }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
     </div>
   </div>
 </div>

@@ -95,6 +95,12 @@
     </div>
     </div>
 
+    <div class="form-check mb-3">
+      <input class="form-check-input" type="checkbox" name="partially_harvested" id="partially-harvested" value="1"
+        {% if (request.form.get('partially_harvested') == '1' if request.method == 'POST' else field and field.Partially_Harvested) %}checked{% endif %}>
+      <label class="form-check-label" for="partially-harvested">Partially harvested</label>
+    </div>
+
     <button type="submit" class="btn btn-primary">Save</button><a href="{{ url_for('list_fields') }}" class="btn btn-outline-secondary ms-2">Cancel</a>
   </form>
 </div>

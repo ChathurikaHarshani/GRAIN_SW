@@ -637,7 +637,7 @@ def dashboard():
     cur.close()
     conn.close()
 
-    inventory_rows, inventory_summary, _ = build_inventory_snapshot(crop_year=str(dashboard_year))
+    inventory_rows, inventory_summary = build_inventory_snapshot(crop_year=str(dashboard_year))
     for crop in ("Corn", "Soybeans", "High Moisture Corn"):
         inventory_summary.setdefault(crop, {"Harvest": 0.0, "Delivered": 0.0, "Inventory": 0.0})
     inventory_bins = {}
@@ -890,7 +890,7 @@ def list_fields():
         params.append(selected_year)
     cur.execute("""
         SELECT f.Field_ID, f.Dpt_ID, f.Field_Name, f.Acres, f.Silage_Bu_Per_Acre, f.Crop_Year, f.Irr_Type, f.Hybrid_Variety, f.Note,
-               d.Dpt_Name
+               d.Dpt_Name, f.Partially_Harvested
         FROM Field f
         JOIN Department d ON f.Dpt_ID = d.Dpt_ID
         WHERE d.Grower_ID=%s
@@ -929,6 +929,7 @@ def new_field():
         irr_type = request.form.get("irr_type", "").strip()
         hybrid = request.form.get("hybrid_variety", "").strip()
         note = request.form.get("note", "").strip()
+        partially_harvested = request.form.get("partially_harvested") == "1"
         dpt_id = request.form.get("dpt_id", "").strip()
         base_field_id = request.form.get("base_field_id", "").strip()
         silage_crop_year = request.form.get("silage_crop_year", "").strip()
@@ -985,8 +986,8 @@ def new_field():
                 )
             cur = conn.cursor()
             cur.execute("""
-                INSERT INTO Field (Field_Name, Acres, Silage_Bu_Per_Acre, Crop_Year, Irr_Type, Hybrid_Variety, Note, Dpt_ID)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s);
+                INSERT INTO Field (Field_Name, Acres, Silage_Bu_Per_Acre, Crop_Year, Irr_Type, Hybrid_Variety, Note, Dpt_ID, Partially_Harvested)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s);
             """, (
                 field_name,
                 float(acres) if acres else None,
@@ -995,7 +996,8 @@ def new_field():
                 irr_type if irr_type else None,
                 hybrid if hybrid else None,
                 note if note else None,
-                int(dpt_id)
+                int(dpt_id),
+                partially_harvested,
             ))
             conn.commit()
             cur.close()
@@ -1021,10 +1023,19 @@ def edit_field(field_id):
     error=None
     if request.method=="POST":
         name=request.form.get("field_name","").strip(); year=request.form.get("crop_year","").strip(); dpt=request.form.get("dpt_id","").strip()
+        partially_harvested = request.form.get("partially_harvested") == "1"
         cur.execute("SELECT 1 FROM Department WHERE Dpt_ID=%s AND Grower_ID=%s",(dpt,current_user.grower_id)); allowed=cur.fetchone()
         if name and year and dpt and allowed:
             acres=request.form.get("acres","").strip(); silage_bu_per_acre=request.form.get("silage_bu_per_acre","").strip(); irr=request.form.get("irr_type","").strip(); hybrid=request.form.get("hybrid_variety","").strip(); note=request.form.get("note","").strip()
-            cur.execute("""UPDATE Field SET Field_Name=%s,Acres=%s,Silage_Bu_Per_Acre=%s,Crop_Year=%s,Irr_Type=%s,Hybrid_Variety=%s,Note=%s,Dpt_ID=%s WHERE Field_ID=%s""",(name,float(acres) if acres else None,float(silage_bu_per_acre) if silage_bu_per_acre else None,int(year),irr or None,hybrid or None,note or None,int(dpt),field_id)); conn.commit()
+            cur.execute("""
+                UPDATE Field SET Field_Name=%s, Acres=%s, Silage_Bu_Per_Acre=%s, Crop_Year=%s,
+                    Irr_Type=%s, Hybrid_Variety=%s, Note=%s, Dpt_ID=%s, Partially_Harvested=%s
+                WHERE Field_ID=%s
+            """, (name, float(acres) if acres else None,
+                  float(silage_bu_per_acre) if silage_bu_per_acre else None,
+                  int(year), irr or None, hybrid or None, note or None, int(dpt),
+                  partially_harvested, field_id))
+            conn.commit()
             cur.close(); conn.close(); flash("Field updated successfully.", "success"); return redirect(url_for("list_fields"))
         error="Field Name, Crop Year, and a valid Department are required."
     cur.close(); conn.close(); return render_template("field_form.html",field=field,departments=departments,error=error)
@@ -2073,6 +2084,7 @@ def harvest_query():
           h.Harvest_ID,
           h.Load_Num,
           h.Harvest_Date,
+          h.Raven_Load_At,
           f.Field_Name,
           f.Crop_Year,
           cr.Crop_Name,
@@ -2098,7 +2110,9 @@ def harvest_query():
         LEFT JOIN Storage_Location s ON h.StorLoc_ID = s.StorLoc_ID
         LEFT JOIN Harvest_Attention a ON a.Harvest_ID=h.Harvest_ID AND a.Grower_ID=d.Grower_ID
         {where_sql}
-        ORDER BY h.Harvest_Date DESC, h.Load_Num DESC;
+        ORDER BY COALESCE(DATE(h.Raven_Load_At), h.Harvest_Date) IS NULL,
+                 COALESCE(DATE(h.Raven_Load_At), h.Harvest_Date),
+                 h.Raven_Load_At IS NULL, h.Raven_Load_At, h.Harvest_ID;
     """, tuple(params))
 
     loads = cur.fetchall()
@@ -2800,21 +2814,7 @@ def build_inventory_snapshot(crop_year="", crop_name=""):
         summary[crop]["Delivered"] += row["Delivered_Bu"]
         summary[crop]["Inventory"] += row["Current_Bu"]
 
-    corn_split = {
-        "Dry": {"Harvest": 0.0, "Delivered": 0.0, "Inventory": 0.0},
-        "HMC": {"Harvest": 0.0, "Delivered": 0.0, "Inventory": 0.0},
-    }
-    for row in inventory_rows:
-        crop_name_lower = (row["Crop_Name"] or "").lower()
-        if "corn" not in crop_name_lower:
-            continue
-        mc = row["Avg_MC"]
-        label = "Dry" if (mc is not None and mc <= 15.5) else "HMC"
-        corn_split[label]["Harvest"] += row["Harvest_Bu"]
-        corn_split[label]["Delivered"] += row["Delivered_Bu"]
-        corn_split[label]["Inventory"] += row["Current_Bu"]
-
-    return inventory_rows, summary, corn_split
+    return inventory_rows, summary
 
 def invoice_unit_price(monthly_average, is_hmc=False):
     if monthly_average is None:
@@ -3372,6 +3372,7 @@ def yield_report():
             fi.Irr_Type,
             fi.Hybrid_Variety,
             fi.Note,
+            fi.Partially_Harvested,
 
             ROUND(SUM(COALESCE(""" + harvest_bu_sql + """, 0)), 1) AS Total_Bushels,
             ROUND(SUM(COALESCE(""" + harvest_bu_sql + """, 0)) / NULLIF(fi.Acres, 0), 2) AS Yield_bu_per_acre,
@@ -3424,7 +3425,7 @@ def yield_report():
             fi.Field_ID, fi.Crop_Year, g.Grower_Name, d.Dpt_Name, fi.Field_Name,
             """ + yield_crop_sql + """,
             fi.Acres,
-            fi.Irr_Type, fi.Hybrid_Variety, fi.Note
+            fi.Irr_Type, fi.Hybrid_Variety, fi.Note, fi.Partially_Harvested
         ORDER BY
             fi.Crop_Year DESC, g.Grower_Name, d.Dpt_Name, fi.Field_Name
     """
@@ -3433,7 +3434,8 @@ def yield_report():
     results = cur.fetchall()
 
     silage_query = """
-        SELECT fi.Field_Name, fi.Dpt_ID, fi.Acres, fi.Silage_Bu_Per_Acre, fi.Crop_Year, fi.Irr_Type
+        SELECT fi.Field_Name, fi.Dpt_ID, fi.Acres, fi.Silage_Bu_Per_Acre, fi.Crop_Year,
+               fi.Irr_Type, fi.Partially_Harvested
         FROM Field fi
         JOIN Department d ON fi.Dpt_ID=d.Dpt_ID
         WHERE d.Grower_ID=%s AND LOWER(fi.Field_Name) LIKE %s
@@ -3509,6 +3511,7 @@ def yield_report():
                 if silage_acres > 0:
                     silage_rows.append({
                         "field_name": silage_field["Field_Name"],
+                        "partially_harvested": silage_field.get("Partially_Harvested"),
                         "base_field_name": base_name,
                         "acres": silage_acres,
                         "yield": silage_yield,
@@ -3654,7 +3657,7 @@ def inventory_report():
     # Filters (optional)
     crop_year = crop_year_filter()   # from Field.Crop_Year
     crop_name = request.args.get("crop", "").strip()        # Crop.Crop_Name (contains search)
-    inventory_rows, summary, corn_split = build_inventory_snapshot(
+    inventory_rows, summary = build_inventory_snapshot(
         crop_year=crop_year,
         crop_name=crop_name,
     )
@@ -3686,7 +3689,6 @@ def inventory_report():
         "inventory.html",
         rows=inventory_rows,
         summary=summary,
-        corn_split=corn_split,
         crop_years=crop_years,
         crop_options=crop_options,
         active_filters=active_filters,
@@ -3700,7 +3702,7 @@ def inventory_export():
     # same filters
     crop_year = crop_year_filter()
     crop_name = request.args.get("crop", "").strip()
-    rows, _, _ = build_inventory_snapshot(crop_year=crop_year, crop_name=crop_name)
+    rows, _ = build_inventory_snapshot(crop_year=crop_year, crop_name=crop_name)
     df = pd.DataFrame([
         {
             "BIN LOCATION": row["Bin_Code"] or row["Bin_Name"],

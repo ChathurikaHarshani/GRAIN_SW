@@ -47,6 +47,29 @@ class HarvestEditTest(unittest.TestCase):
         row = self.db.execute(self.query, (2, 2)).fetchone()
         self.assertIsNone(row['StorLoc_ID'])
 
+    def test_selected_bin_loads_sort_by_raven_time_with_date_only_fallback(self):
+        report_sql = next(
+            node for node in ast.walk(self.route)
+            if isinstance(node, ast.JoinedStr)
+            and any(isinstance(part, ast.Constant) and 'h.Raven_Load_At' in part.value
+                    for part in node.values)
+        )
+        self.db.executescript('''
+            ALTER TABLE Harvest ADD COLUMN Raven_Load_At;
+            INSERT INTO Harvest (Harvest_ID, StorLoc_ID, Harvest_Date, Raven_Load_At) VALUES
+                (3, 5, '2026-09-29', '2026-09-29 09:00:00'),
+                (4, 5, '2026-09-29', '2026-09-29 08:00:00'),
+                (5, 6, '2026-09-29', '2026-09-29 07:00:00'),
+                (6, 5, '2026-09-28', NULL),
+                (7, 5, NULL, NULL);
+        ''')
+        order_by = report_sql.values[-1].value.split('ORDER BY', 1)[1]
+        rows = self.db.execute(
+            'SELECT h.Harvest_ID FROM Harvest h WHERE h.StorLoc_ID = ? ORDER BY ' + order_by,
+            (5,),
+        )
+        self.assertEqual([row['Harvest_ID'] for row in rows], [6, 4, 3, 1, 7])
+
     def test_update_saves_and_clears_truck_with_unassigned_cart(self):
         update = next(node for node in ast.walk(self.route)
                       if isinstance(node, ast.Call) and node.args

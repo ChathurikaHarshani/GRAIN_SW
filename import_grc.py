@@ -138,6 +138,25 @@ def safe_date(value: Any) -> Optional[datetime.date]:
     return None
 
 
+def parse_raven_load_timestamp(value: Any) -> Optional[datetime]:
+    """Read the per-load clock time supplied by the cart."""
+    text = str(value or "").strip()
+    # A date by itself provides no evidence that the load occurred at midnight.
+    if ":" not in text:
+        return None
+    parsed = parse_slingshot_timestamp(text)
+    if parsed is not None:
+        return parsed.replace(tzinfo=None)
+    for fmt in ("%m/%d/%Y %H:%M:%S.%f", "%m/%d/%Y %H:%M:%S",
+                "%m/%d/%Y %H:%M", "%m/%d/%Y %I:%M:%S %p",
+                "%m/%d/%Y %I:%M %p"):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    return None
+
+
 def normalize_crop_name(crop_name: Optional[str]) -> str:
     if not crop_name:
         return "Unknown"
@@ -515,7 +534,9 @@ def insert_harvest_load(
 
     destination_code = normalize_destination(load_row.get("dest"))
 
-    harvest_date = safe_date(load_row.get("date"))
+    load_date = load_row.get("date")
+    raven_load_at = parse_raven_load_timestamp(load_date)
+    harvest_date = raven_load_at.date() if raven_load_at else safe_date(load_date)
     mc = safe_moisture(load_row.get("comment"))
     if mc is None:
         mc = safe_moisture(load_row.get("moisture"))
@@ -634,15 +655,16 @@ def insert_harvest_load(
             source_file_name,
             source_file_id,
             external_load_key,
+            raven_load_at,
         )
 
+        names = ('Cart_ID', 'Field_ID', 'Crop_ID', 'Dpt_ID', 'StorLoc_ID',
+                 'Load_Num', 'Harvest_Date', 'MC', 'Gross_Weight', 'Tare_Weight',
+                 'Bushels', 'WetBushels', 'DryBushels', 'JobNumber', 'Note',
+                 'Truck_ID', 'Destination', 'Test_Weight', 'Variety', 'Load_Cell',
+                 'Source_File_Name', 'Source_File_ID', 'External_Load_Key', 'Raven_Load_At')
+        source = dict(zip(names, values))
         if existing:
-            names = ('Cart_ID', 'Field_ID', 'Crop_ID', 'Dpt_ID', 'StorLoc_ID',
-                     'Load_Num', 'Harvest_Date', 'MC', 'Gross_Weight', 'Tare_Weight',
-                     'Bushels', 'WetBushels', 'DryBushels', 'JobNumber', 'Note',
-                     'Truck_ID', 'Destination', 'Test_Weight', 'Variety', 'Load_Cell',
-                     'Source_File_Name', 'Source_File_ID', 'External_Load_Key')
-            source = dict(zip(names, values))
             _, overrides = read_state(cur, existing['Harvest_ID'])
             effective = merge_source(source, existing, overrides)
             if overrides.intersection({'MC', 'Crop_ID'}):
@@ -684,6 +706,7 @@ def insert_harvest_load(
                     Source_File_Name = %s,
                     Source_File_ID = %s,
                     External_Load_Key = %s,
+                    Raven_Load_At = COALESCE(%s, Raven_Load_At),
                     Updated_At = CURRENT_TIMESTAMP
                 WHERE Harvest_ID = %s
                 """,
@@ -717,24 +740,20 @@ def insert_harvest_load(
                 Load_Cell,
                 Source_File_Name,
                 Source_File_ID,
-                External_Load_Key
+                External_Load_Key,
+                Raven_Load_At
             )
             VALUES (
                 %s, %s, %s, %s, %s,
                 %s, %s, %s, %s, %s,
                 %s, %s, %s, %s, %s,
                 %s, %s, %s, %s, %s,
-                %s, %s, %s
+                %s, %s, %s, %s
             )
             """,
             values
         )
-        names = ('Cart_ID', 'Field_ID', 'Crop_ID', 'Dpt_ID', 'StorLoc_ID',
-                 'Load_Num', 'Harvest_Date', 'MC', 'Gross_Weight', 'Tare_Weight',
-                 'Bushels', 'WetBushels', 'DryBushels', 'JobNumber', 'Note',
-                 'Truck_ID', 'Destination', 'Test_Weight', 'Variety', 'Load_Cell',
-                 'Source_File_Name', 'Source_File_ID', 'External_Load_Key')
-        save_source(cur, cur.lastrowid, dict(zip(names, values)), set())
+        save_source(cur, cur.lastrowid, source, set())
 
     return "IMPORTED"
 

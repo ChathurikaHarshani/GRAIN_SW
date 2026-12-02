@@ -59,32 +59,32 @@ class InventoryTest(unittest.TestCase):
         self.snapshot = namespace['build_inventory_snapshot']
 
     def test_selected_year_excludes_historical_deliveries(self):
-        rows, summary, split = self.snapshot('2026')
+        rows, summary = self.snapshot('2026')
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]['Delivered_Bu'], 20)
         self.assertEqual(rows[0]['Current_Bu'], 30)
         self.assertEqual(summary['Corn']['Inventory'], 30)
-        self.assertEqual(split['Dry']['Delivered'], 20)
+        self.assertEqual(summary['Corn']['Delivered'], 20)
 
     def test_year_and_crop_filters_together(self):
-        rows, _, _ = self.snapshot('2025', 'Corn')
+        rows, _ = self.snapshot('2025', 'Corn')
         self.assertEqual(rows[0]['Delivered_Bu'], 100)
         self.assertEqual(rows[0]['Current_Bu'], 0)
         self.assertEqual(self.snapshot('2026', 'Soybeans')[0], [])
 
     def test_all_years_retains_all_deliveries(self):
-        rows, _, _ = self.snapshot()
+        rows, _ = self.snapshot()
         self.assertEqual(rows[0]['Delivered_Bu'], 120)
         self.assertEqual(rows[0]['Current_Bu'], 30)
 
     def test_unassigned_deliveries_are_not_guessed_from_date(self):
         self.db.execute("UPDATE Delivery SET Crop_Year=NULL WHERE Delivery_ID=2")
-        rows, _, _ = self.snapshot('2026')
+        rows, _ = self.snapshot('2026')
         self.assertEqual(rows[0]['Delivered_Bu'], 0)
         self.assertEqual(self.snapshot()[0][0]['Delivered_Bu'], 120)
 
     def test_new_year_without_activity_has_no_old_deliveries(self):
-        rows, summary, _ = self.snapshot('2027')
+        rows, summary = self.snapshot('2027')
         self.assertEqual(rows, [])
         self.assertEqual(summary, {})
 
